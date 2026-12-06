@@ -66,6 +66,38 @@ h2{font-size:17px;color:var(--mut);font-weight:600;margin:6px 0 10px}
 p.hint{color:var(--mut);font-size:13px}
 @media(max-width:600px){header{padding:8px 10px;gap:6px}h1{display:none}.qc{flex-basis:290px}#grid,#res{grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}.det img{width:90px}}
 @media(prefers-reduced-motion:no-preference){.card{transition:border-color .15s}}
+
+/* mejoras v2 */
+:root{color-scheme:dark}
+body{font-size:16px}
+select{background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.box{position:relative;max-width:860px;padding:28px}
+.x{position:absolute;top:12px;right:12px;width:38px;height:38px;border-radius:50%;background:var(--panel);border:1px solid var(--line);font-size:16px;z-index:2}
+.det{gap:24px}
+.det img{width:190px;border-radius:8px;flex:none}
+.di{flex:1;min-width:0;padding-right:34px}
+.di h3{font-size:30px;line-height:1.15;margin:0 0 8px}
+.meta{font-size:17px;color:var(--mut);margin:0 0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.chips span{background:var(--panel);border:1px solid var(--line);padding:4px 12px;border-radius:99px;font-size:14px}
+.ov{font-size:17px;line-height:1.6;margin:0}
+.segs{display:flex;gap:8px;flex-wrap:wrap;margin:24px 0 14px}
+.seg{flex:1;min-width:110px;padding:13px 16px;font-size:17px;font-weight:600;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--mut)}
+.seg.on{background:var(--ac);border-color:var(--ac);color:#1b1622}
+.big{width:100%;padding:14px;font-size:17px;border-radius:8px;background:var(--ok);color:#fff}
+.se h4{font-size:18px}
+.e{width:46px;height:40px;font-size:15px}
+.foot{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);display:flex;justify-content:flex-end}
+.rm{background:none;border:1px solid #6b3a3a;color:#ff8a80;border-radius:6px;padding:8px 14px;font-size:14px}
+.rm:hover{background:#3a2024}
+.sy{font-size:13px;color:var(--mut);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sy.err{color:#ff8a80}
+.box h4{margin:22px 0 4px;font-size:16px}
+details{margin:8px 0;color:var(--mut);font-size:14px}
+details ol{padding-left:20px;line-height:1.6}
+details b{color:var(--tx)}
+.ct{font-size:14px}
+@media(max-width:600px){.det{flex-direction:column;gap:14px}.det img{width:130px}.di{padding-right:0}.di h3{font-size:24px}.sy:not(.err){display:none}.box{padding:18px}}
 </style>
 </head>
 <body>
@@ -73,6 +105,7 @@ p.hint{color:var(--mut);font-size:13px}
   <h1>Mi seguimiento</h1>
   <nav id="tabs"><button data-act="tab" data-v="tv" class="on">Series</button><button data-act="tab" data-v="movie">Películas</button></nav>
   <div class="sp"></div>
+  <span id="sy" class="sy"></span>
   <button class="pri" data-act="addopen">+ Agregar</button>
   <button class="ghost" data-act="setopen" aria-label="Ajustes">Ajustes</button>
 </header>
@@ -91,10 +124,65 @@ p.hint{color:var(--mut);font-size:13px}
 <script>
 const $=s=>document.querySelector(s), K='seguimiento_v1', IMG='https://image.tmdb.org/t/p/';
 let S; try{S=JSON.parse(localStorage.getItem(K))}catch(e){}
-S=S||{key:'',items:[]};
+S=S||{key:'',items:[]};S.del=S.del||{};
 let tab='tv', flt='watching', last=[];
-const save=()=>localStorage.setItem(K,JSON.stringify(S));
-const LAB={tv:{watching:'Viendo',planned:'Por ver',completed:'Completadas'},movie:{planned:'Por ver',completed:'Vistas'}};
+const saveLocal=()=>localStorage.setItem(K,JSON.stringify(S));
+const save=()=>{saveLocal();queueSync()};
+
+/* sincronización con GitHub */
+let SY={};try{SY=JSON.parse(localStorage.getItem('seguimiento_sync'))||{}}catch(e){}
+let syT,syBusy=false,syAgain=false;
+const syOn=()=>!!(SY.repo&&SY.token);
+function syMsg(m,err){const e=$('#sy');if(e){e.textContent=m;e.title=m;e.className='sy'+(err?' err':'')}}
+function queueSync(){if(!syOn())return;clearTimeout(syT);syMsg('Cambios sin subir…');syT=setTimeout(sync,2000)}
+const b64e=s=>{let r='';new TextEncoder().encode(s).forEach(x=>r+=String.fromCharCode(x));return btoa(r)};
+const b64d=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+function gh(method,body){
+  const h={Authorization:'Bearer '+SY.token,Accept:'application/vnd.github+json'};
+  if(body)h['Content-Type']='application/json';
+  return fetch(`https://api.github.com/repos/${SY.repo}/contents/datos.json`,{method,cache:'no-store',headers:h,body:body?JSON.stringify(body):undefined});
+}
+const norm=(items,del,key)=>JSON.stringify({v:1,key,items:[...items].sort((a,b)=>a.id<b.id?-1:1),del:Object.fromEntries(Object.entries(del).sort())});
+function mergeData(r){
+  const del={...(r.del||{})};for(const k in S.del)del[k]=Math.max(del[k]||0,S.del[k]);
+  const map={};
+  for(const i of [...(r.items||[]),...S.items])if(!map[i.id]||(i.upd||0)>(map[i.id].upd||0))map[i.id]=i;
+  S.items=Object.values(map).filter(i=>!(del[i.id]>(i.upd||0)));S.del=del;
+  if(!S.key&&r.key)S.key=r.key;
+}
+async function sync(){
+  if(!syOn())return;
+  if(syBusy){syAgain=true;return}
+  syBusy=true;syMsg('Sincronizando…');
+  try{
+    let done=false;
+    for(let t=0;t<3&&!done;t++){
+      let sha,remote={},text='';
+      const g=await gh('GET');
+      if(g.status===200){const j=await g.json();sha=j.sha;text=b64d(j.content);remote=JSON.parse(text)}
+      else if(g.status===401)throw new Error('token inválido o vencido');
+      else if(g.status!==404)throw new Error('GitHub respondió '+g.status);
+      mergeData(remote);saveLocal();
+      const out=norm(S.items,S.del,S.key);
+      if(out!==text){
+        const p=await gh('PUT',{message:'Actualización '+new Date().toISOString().slice(0,16),content:b64e(out),...(sha?{sha}:{})});
+        if(p.status===409||p.status===422)continue;
+        if(p.status===404)throw new Error('repositorio no encontrado o sin permiso');
+        if(!p.ok){const m=await p.json().catch(()=>({}));throw new Error(m.message||('error '+p.status))}
+      }
+      done=true;
+    }
+    if(!done)throw new Error('hubo un conflicto, probá de nuevo');
+    syMsg('Sincronizado '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));render();
+  }catch(e){syMsg('Sin sincronizar: '+e.message,1)}
+  syBusy=false;if(syAgain){syAgain=false;queueSync()}
+}
+function initSync(){
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+  if(syOn())sync();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&syOn())sync()});
+}
+const LAB={tv:{watching:'Viendo',planned:'Por ver',completed:'Completado'},movie:{planned:'Por ver',completed:'Visto'}};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const find=id=>S.items.find(i=>i.id===id);
 const pos=i=>i.poster?`<img loading="lazy" src="${IMG}w342${i.poster}" alt="${esc(i.title)}">`:`<div class="np">${esc(i.title)}</div>`;
@@ -159,15 +247,32 @@ function render(){
 }
 
 /* detalle */
-function openDetail(id){
-  const i=find(id);if(!i)return;
-  const st=Object.entries(LAB[i.type]).map(([k,v])=>`<option value="${k}" ${k===i.status?'selected':''}>${v}</option>`).join('');
-  const eps=i.type==='tv'?i.seasons.map(s=>{const w=i.watched[s.n]||0;
+let cur=null;
+async function openDetail(id){
+  const i=find(id);if(!i)return;cur=id;drawDetail(i);$('#modal').hidden=false;
+  if(i.ov===undefined&&S.key){
+    try{const d=await api('/'+i.type+'/'+i.tmdb);i.ov=d.overview||'';i.gn=(d.genres||[]).map(g=>g.name);i.rt=d.runtime||0;saveLocal();
+      if(cur===id&&!$('#modal').hidden&&$('#box .det'))drawDetail(i)}catch(e){}
+  }
+}
+function drawDetail(i){
+  const tv=i.type==='tv',n=tv&&next(i);
+  const meta=[tv?'Serie':'Película',i.year||'',tv&&total(i)?seen(i)+'/'+total(i)+' episodios':'',!tv&&i.rt?i.rt+' min':''].filter(Boolean).join(' · ');
+  const st=Object.entries(LAB[i.type]).map(([k,v])=>`<button class="seg ${k===i.status?'on':''}" data-act="st" data-id="${i.id}" data-v="${k}">${v}</button>`).join('');
+  const eps=tv?i.seasons.map(s=>{const w=i.watched[s.n]||0;
     return `<div class="se"><h4>Temporada ${s.n} <small>${Math.min(w,s.c)}/${s.c}</small></h4><div class="eps">${Array.from({length:s.c},(_,k)=>`<button class="e ${k<w?'on':''}" data-act="ep" data-id="${i.id}" data-s="${s.n}" data-e="${k+1}" aria-label="Episodio ${k+1}">${k+1}</button>`).join('')}</div></div>`}).join(''):'';
-  $('#box').innerHTML=`<div class="det">${i.poster?`<img src="${IMG}w342${i.poster}" alt="">`:''}<div style="flex:1"><h3>${esc(i.title)}</h3><p class="hint">${i.type==='tv'?'Serie':'Película'}${i.year?' · '+i.year:''}${i.type==='tv'&&total(i)?' · '+seen(i)+'/'+total(i)+' episodios':''}</p>
-    <div class="row"><select data-act="status" data-id="${i.id}">${st}</select>${i.type==='tv'&&next(i)?`<button class="pri" data-act="adv" data-id="${i.id}">✓ Ep. ${next(i).e} (T${next(i).s})</button>`:''}</div>
-    <div class="row"><button class="ghost danger" data-act="del" data-id="${i.id}">Quitar de mi lista</button><button class="ghost" data-act="close">Cerrar</button></div></div></div>${eps}`;
-  $('#modal').hidden=false;
+  const ov=i.ov===undefined?(S.key?'Cargando sinopsis…':''):(i.ov||'Sin sinopsis disponible en español.');
+  $('#box').innerHTML=`<button class="x" data-act="close" aria-label="Cerrar">✕</button>
+  <div class="det">${i.poster?`<img src="${IMG}w500${i.poster}" alt="">`:''}<div class="di"><h3>${esc(i.title)}</h3><p class="meta">${esc(meta)}</p>${i.gn&&i.gn.length?`<div class="chips">${i.gn.map(g=>`<span>${esc(g)}</span>`).join('')}</div>`:''}<p class="ov">${esc(ov)}</p></div></div>
+  <div class="segs">${st}</div>
+  ${n?`<button class="pri big" data-act="adv" data-id="${i.id}">✓ Marcar Ep. ${n.e} (Temporada ${n.s})</button>`:''}
+  ${eps}
+  <div class="foot"><button class="rm" data-act="del" data-id="${i.id}">Quitar de mi lista</button></div>`;
+}
+function setStatus(i,v){
+  i.status=v;i.upd=Date.now();
+  if(i.type==='tv'&&v==='completed')i.seasons.forEach(s=>i.watched[s.n]=s.c);
+  save();
 }
 
 /* agregar */
@@ -185,7 +290,7 @@ async function doSearch(){
     $('#res').innerHTML=last.length?last.map((r,k)=>{
       const it={title:r.title||r.name,poster:r.poster_path},y=(r.release_date||r.first_air_date||'').slice(0,4);
       return `<div class="card">${pos(it)}<div class="ct"><b>${esc(it.title)}</b><small>${y}</small>
-      <div class="row" style="margin:6px 0 0;gap:4px"><button class="ghost" data-act="add" data-k="${k}" data-st="planned">Por ver</button>${tab==='tv'?`<button class="ghost" data-act="add" data-k="${k}" data-st="watching">Viendo</button>`:''}<button class="ghost" data-act="add" data-k="${k}" data-st="completed">${tab==='tv'?'Completada':'Vista'}</button></div></div></div>`}).join('')
+      <div class="row" style="margin:6px 0 0;gap:4px"><button class="ghost" data-act="add" data-k="${k}" data-st="planned">Por ver</button>${tab==='tv'?`<button class="ghost" data-act="add" data-k="${k}" data-st="watching">Viendo</button>`:''}<button class="ghost" data-act="add" data-k="${k}" data-st="completed">${tab==='tv'?'Completado':'Visto'}</button></div></div></div>`}).join('')
       :'<div class="empty">Sin resultados.</div>';
   }catch(e){$('#res').innerHTML=`<div class="empty">${esc(e.message)}</div>`}
 }
@@ -198,17 +303,30 @@ async function add(k,st){
     catch(e){toast(e.message);return}
     if(st==='completed')it.seasons.forEach(s=>it.watched[s.n]=s.c);
   }
-  S.items.push(it);save();render();toast('Agregada: '+it.title);
+  delete S.del[id];S.items.push(it);save();render();toast('Agregada: '+it.title);
 }
 
 /* ajustes */
 function openSet(){
-  $('#box').innerHTML=`<h3>Ajustes</h3>
-  <p class="hint">Las portadas y los títulos salen de TMDB. Creá una cuenta gratis en themoviedb.org, andá a Ajustes → API y pegá acá la clave (la “API Key” o el “Token de acceso de lectura”).</p>
+  $('#box').innerHTML=`<button class="x" data-act="close" aria-label="Cerrar">✕</button><h3>Ajustes</h3>
+  <h4>Clave de TMDB</h4>
+  <p class="hint">Las portadas, sinopsis y géneros salen de TMDB. Pegá acá la clave de la API.</p>
   <div class="row"><input id="key" type="password" placeholder="Clave de TMDB" value="${esc(S.key)}"><button class="pri" data-act="savekey">Guardar</button></div>
-  <h3 style="margin-top:22px">Copia de seguridad</h3>
-  <p class="hint">Tu lista se guarda en este navegador. Exportala para tener respaldo o para pasarla a otro dispositivo. Con “Importar lista” también podés elegir el archivo <b>watchlists.json</b> de SIMKL: se suma a lo que ya tenés, no lo reemplaza (necesita la clave de TMDB cargada).</p>
-  <div class="row"><button class="ghost" data-act="export">Exportar lista</button><button class="ghost" data-act="import">Importar lista</button><button class="ghost" data-act="close">Cerrar</button></div>`;
+  <h4>Sincronizar con GitHub</h4>
+  <p class="hint">Guarda tu lista en un repositorio privado de GitHub: queda respaldada y la ves igual en la PC y en el celular. Repetí este paso en cada dispositivo.</p>
+  <details><summary>Cómo prepararlo (una sola vez)</summary><ol>
+    <li>En GitHub creá un repositorio <b>privado</b> llamado <b>seguimiento-datos</b>, con la opción “Add a README file” tildada.</li>
+    <li>Entrá a Settings (de tu cuenta) → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
+    <li>En “Repository access” elegí <b>Only select repositories</b> y marcá solo seguimiento-datos.</li>
+    <li>En “Permissions” → Repository permissions, poné <b>Contents: Read and write</b>.</li>
+    <li>Generá el token, copialo y pegalo abajo, junto con <b>tuUsuario/seguimiento-datos</b>.</li></ol></details>
+  <div class="row"><input id="syr" placeholder="tuUsuario/seguimiento-datos" value="${esc(SY.repo||'')}"></div>
+  <div class="row"><input id="syt" type="password" placeholder="Token de GitHub" value="${esc(SY.token||'')}"></div>
+  <div class="row"><button class="pri" data-act="savesync">Guardar y sincronizar</button>${syOn()?'<button class="ghost" data-act="syncnow">Sincronizar ahora</button><button class="ghost" data-act="syoff">Desconectar</button>':''}</div>
+  <p class="hint" id="sy2">${syOn()?esc(($('#sy')||{}).textContent||''):''}</p>
+  <h4>Copia de seguridad manual</h4>
+  <p class="hint">Exportá tu lista a un archivo, o importá una lista exportada antes. También podés elegir el <b>watchlists.json</b> de SIMKL: se suma a lo que ya tenés, no lo reemplaza (necesita la clave de TMDB).</p>
+  <div class="row"><button class="ghost" data-act="export">Exportar lista</button><button class="ghost" data-act="import">Importar lista</button></div>`;
   $('#modal').hidden=false;
 }
 
@@ -237,6 +355,7 @@ async function importSimkl(d){
         }
         if(st!=='completed')fixStatus(it);
       }
+      if(S.del[it.id]){it.upd=Date.now();delete S.del[it.id]}
       S.items.push(it);
     }catch(e){fail.push(j.m.title)}
     n++;$('#ip').textContent=n+' de '+jobs.length;$('#ib').style.width=(100*n/jobs.length)+'%';
@@ -248,7 +367,7 @@ async function importSimkl(d){
 }
 
 /* eventos */
-const refresh=id=>{render();if(!$('#modal').hidden&&id&&$('#box').querySelector('.det'))openDetail(id)};
+const refresh=id=>{render();const i=find(id);if(i&&!$('#modal').hidden&&$('#box .det'))drawDetail(i)};
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-act]');
   if(e.target.id==='modal'){$('#modal').hidden=true;return}
@@ -256,26 +375,29 @@ document.addEventListener('click',e=>{
   const a=t.dataset.act,id=t.dataset.id,i=id&&find(id);
   if(a==='tab'){tab=t.dataset.v;flt=tab==='tv'?'watching':'planned';render()}
   else if(a==='flt'){flt=t.dataset.v;render()}
-  else if(a==='open'){if(e.target.closest('[data-act="adv"]'))return;openDetail(id)}
+  else if(a==='open'){openDetail(id)}
   else if(a==='adv'){e.stopPropagation();if(i){advance(i);refresh(id)}}
   else if(a==='ep'){setEp(i,+t.dataset.s,+t.dataset.e);refresh(id)}
-  else if(a==='del'){if(confirm('¿Quitar "'+i.title+'" de tu lista?')){S.items=S.items.filter(x=>x.id!==id);save();$('#modal').hidden=true;render()}}
+  else if(a==='st'){setStatus(i,t.dataset.v);refresh(id)}
+  else if(a==='del'){if(confirm('¿Quitar "'+i.title+'" de tu lista? Esta acción no se puede deshacer.')){S.items=S.items.filter(x=>x.id!==id);S.del[id]=Date.now();save();$('#modal').hidden=true;render()}}
   else if(a==='close')$('#modal').hidden=true;
   else if(a==='addopen')openAdd();
   else if(a==='search')doSearch();
   else if(a==='add')add(+t.dataset.k,t.dataset.st);
   else if(a==='setopen')openSet();
-  else if(a==='savekey'){S.key=$('#key').value.trim();save();toast('Clave guardada')}
+  else if(a==='savekey'){S.key=$('#key').value.trim();saveLocal();toast('Clave guardada')}
+  else if(a==='savesync'){
+    const r=$('#syr').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\/+$/,''),k=$('#syt').value.trim();
+    if(!/^[^\/\s]+\/[^\/\s]+$/.test(r)||!k){toast('Completá el repositorio (usuario/nombre) y el token');return}
+    SY={repo:r,token:k};localStorage.setItem('seguimiento_sync',JSON.stringify(SY));toast('Sincronizando…');sync().then(()=>{const s=$('#sy2');if(s)s.textContent=$('#sy').textContent})
+  }
+  else if(a==='syncnow'){sync().then(()=>{const s=$('#sy2');if(s)s.textContent=$('#sy').textContent})}
+  else if(a==='syoff'){SY={};localStorage.removeItem('seguimiento_sync');syMsg('');openSet();toast('Sincronización desconectada')}
   else if(a==='export'){
     const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'}),l=document.createElement('a');
     l.href=URL.createObjectURL(b);l.download='seguimiento-'+new Date().toISOString().slice(0,10)+'.json';l.click();
   }
   else if(a==='import')$('#file').click();
-});
-document.addEventListener('change',e=>{
-  if(e.target.dataset.act==='status'){const i=find(e.target.dataset.id);i.status=e.target.value;i.upd=Date.now();
-    if(i.type==='tv'&&i.status==='completed')i.seasons.forEach(s=>i.watched[s.n]=s.c);
-    save();refresh(i.id)}
 });
 $('#file').addEventListener('change',async e=>{
   const f=e.target.files[0];if(!f)return;
@@ -283,13 +405,13 @@ $('#file').addEventListener('change',async e=>{
     if(Array.isArray(d.shows)||Array.isArray(d.movies)){e.target.value='';importSimkl(d);return}
     if(!Array.isArray(d.items))throw 0;
     if(!confirm('Esto reemplaza tu lista actual por la del archivo ('+d.items.length+' títulos). ¿Seguir?'))return;
-    S={key:S.key||d.key||'',items:d.items};save();render();$('#modal').hidden=true;toast('Lista importada')
+    const keep=new Set(d.items.map(x=>x.id));S.items.forEach(x=>{if(!keep.has(x.id))S.del[x.id]=Date.now()});S={key:S.key||d.key||'',items:d.items,del:S.del};save();render();$('#modal').hidden=true;toast('Lista importada')
   }catch(_){toast('El archivo no es una lista válida')}
   e.target.value='';
 });
 $('#q').addEventListener('input',render);$('#sort').addEventListener('change',render);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modal').hidden=true});
-render();
+render();initSync();
 </script>
 </body>
 </html>
