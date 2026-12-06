@@ -98,6 +98,56 @@ details ol{padding-left:20px;line-height:1.6}
 details b{color:var(--tx)}
 .ct{font-size:14px}
 @media(max-width:600px){.det{flex-direction:column;gap:14px}.det img{width:130px}.di{padding-right:0}.di h3{font-size:24px}.sy:not(.err){display:none}.box{padding:18px}}
+
+/* v3: más compacto */
+body{font-size:15px}
+.pri,.ghost{font-size:14px;padding:7px 12px}
+#tabs button{font-size:14px;padding:7px 12px}
+#filters button{font-size:14px}
+#grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:14px}
+.ct{font-size:13px}
+#modal{align-items:center;padding:14px 10px}
+.box{max-width:800px;max-height:min(640px,94vh);overflow-y:auto;padding:18px 22px}
+.box.fx{max-height:min(570px,94vh);display:flex;flex-direction:column;overflow:hidden}
+.box.add{height:min(570px,94vh)}
+.box h3{font-size:18px}
+.mh{flex:none}
+.mb{flex:1;min-height:0;overflow-y:auto;margin-top:10px;padding-right:4px}
+.det{gap:16px}
+.det img{width:104px;border-radius:6px}
+.di{padding-right:30px}
+.di h3{font-size:22px;margin:0 0 4px}
+.meta{font-size:14px;margin:0 0 8px}
+.chips{gap:6px;margin-bottom:8px}
+.chips span{font-size:12px;padding:2px 10px}
+.ov{font-size:14px;line-height:1.5;max-height:84px;overflow-y:auto}
+.segs{margin:14px 0 8px;gap:6px}
+.seg{padding:8px 12px;font-size:14px;min-width:90px}
+.big{padding:9px;font-size:14px;margin-bottom:2px}
+.stabs{display:flex;gap:4px;overflow-x:auto;padding-bottom:8px;position:sticky;top:0;background:var(--bg);z-index:1}
+.stab{flex:none;padding:5px 14px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-size:13px;color:var(--mut)}
+.stab.on{background:var(--tx);border-color:var(--tx);color:var(--bg);font-weight:600}
+.se h4{font-size:15px;margin:6px 0 8px}
+.e{width:38px;height:32px;font-size:13px}
+.foot{margin-top:22px;padding-top:12px}
+.rm{font-size:12px;padding:6px 10px}
+.x{width:32px;height:32px;font-size:14px}
+#res{grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:12px;padding-top:4px}
+#res .card .ghost{padding:4px 8px;font-size:12px}
+.inl{color:var(--ok);font-weight:600;font-size:12px;margin-top:6px}
+@media(max-width:600px){.det{flex-direction:row}.det img{width:78px}.di h3{font-size:19px}.box{padding:14px}#grid{grid-template-columns:repeat(auto-fill,minmax(105px,1fr))}}
+
+/* v4: ventana según captura (hasta ~945 x 830) */
+.box{max-width:945px}
+.box:not(.fx){max-width:720px}
+.box.fx{max-height:min(830px,92vh)}
+.box.add{height:min(830px,92vh)}
+.box{padding:24px 30px}
+.det{gap:24px}
+.det img{width:clamp(110px,22vh,205px)}
+.ov{max-height:150px}
+.e{width:42px;height:36px;font-size:14px}
+@media(max-width:600px){.det img{width:84px}.box{padding:14px}}
 </style>
 </head>
 <body>
@@ -247,27 +297,33 @@ function render(){
 }
 
 /* detalle */
-let cur=null;
+let cur=null,selS=1;
 async function openDetail(id){
-  const i=find(id);if(!i)return;cur=id;drawDetail(i);$('#modal').hidden=false;
+  const i=find(id);if(!i)return;cur=id;
+  const n=i.type==='tv'&&next(i);selS=n?n.s:(i.seasons.length?i.seasons[i.seasons.length-1].n:1);
+  drawDetail(i);$('#modal').hidden=false;
   if(i.ov===undefined&&S.key){
     try{const d=await api('/'+i.type+'/'+i.tmdb);i.ov=d.overview||'';i.gn=(d.genres||[]).map(g=>g.name);i.rt=d.runtime||0;saveLocal();
       if(cur===id&&!$('#modal').hidden&&$('#box .det'))drawDetail(i)}catch(e){}
   }
 }
 function drawDetail(i){
+  const old=$('#box .mb'),y0=old?old.scrollTop:0;
   const tv=i.type==='tv',n=tv&&next(i);
+  if(tv&&i.seasons.length&&!i.seasons.some(s=>s.n===selS))selS=i.seasons[0].n;
   const meta=[tv?'Serie':'Película',i.year||'',tv&&total(i)?seen(i)+'/'+total(i)+' episodios':'',!tv&&i.rt?i.rt+' min':''].filter(Boolean).join(' · ');
   const st=Object.entries(LAB[i.type]).map(([k,v])=>`<button class="seg ${k===i.status?'on':''}" data-act="st" data-id="${i.id}" data-v="${k}">${v}</button>`).join('');
-  const eps=tv?i.seasons.map(s=>{const w=i.watched[s.n]||0;
-    return `<div class="se"><h4>Temporada ${s.n} <small>${Math.min(w,s.c)}/${s.c}</small></h4><div class="eps">${Array.from({length:s.c},(_,k)=>`<button class="e ${k<w?'on':''}" data-act="ep" data-id="${i.id}" data-s="${s.n}" data-e="${k+1}" aria-label="Episodio ${k+1}">${k+1}</button>`).join('')}</div></div>`}).join(''):'';
+  const tabs=tv&&i.seasons.length>1?`<div class="stabs">${i.seasons.map(s=>`<button class="stab ${s.n===selS?'on':''}" data-act="sea" data-v="${s.n}">T${s.n}${(i.watched[s.n]||0)>=s.c?' ✓':''}</button>`).join('')}</div>`:'';
+  const s=tv&&i.seasons.find(x=>x.n===selS),w=s?(i.watched[s.n]||0):0;
+  const eps=s?`<div class="se"><h4>Temporada ${s.n} <small>${Math.min(w,s.c)}/${s.c}</small></h4><div class="eps">${Array.from({length:s.c},(_,k)=>`<button class="e ${k<w?'on':''}" data-act="ep" data-id="${i.id}" data-s="${s.n}" data-e="${k+1}" aria-label="Episodio ${k+1}">${k+1}</button>`).join('')}</div></div>`:'';
   const ov=i.ov===undefined?(S.key?'Cargando sinopsis…':''):(i.ov||'Sin sinopsis disponible en español.');
+  $('#box').className='box fx';
   $('#box').innerHTML=`<button class="x" data-act="close" aria-label="Cerrar">✕</button>
-  <div class="det">${i.poster?`<img src="${IMG}w500${i.poster}" alt="">`:''}<div class="di"><h3>${esc(i.title)}</h3><p class="meta">${esc(meta)}</p>${i.gn&&i.gn.length?`<div class="chips">${i.gn.map(g=>`<span>${esc(g)}</span>`).join('')}</div>`:''}<p class="ov">${esc(ov)}</p></div></div>
+  <div class="mh"><div class="det">${i.poster?`<img src="${IMG}w342${i.poster}" alt="">`:''}<div class="di"><h3>${esc(i.title)}</h3><p class="meta">${esc(meta)}</p>${i.gn&&i.gn.length?`<div class="chips">${i.gn.map(g=>`<span>${esc(g)}</span>`).join('')}</div>`:''}<p class="ov">${esc(ov)}</p></div></div>
   <div class="segs">${st}</div>
-  ${n?`<button class="pri big" data-act="adv" data-id="${i.id}">✓ Marcar Ep. ${n.e} (Temporada ${n.s})</button>`:''}
-  ${eps}
-  <div class="foot"><button class="rm" data-act="del" data-id="${i.id}">Quitar de mi lista</button></div>`;
+  ${n?`<button class="pri big" data-act="adv" data-id="${i.id}">✓ Marcar Ep. ${n.e} (Temporada ${n.s})</button>`:''}</div>
+  <div class="mb">${tabs}${eps}<div class="foot"><button class="rm" data-act="del" data-id="${i.id}">Quitar de mi lista</button></div></div>`;
+  const nb=$('#box .mb');if(nb)nb.scrollTop=y0;
 }
 function setStatus(i,v){
   i.status=v;i.upd=Date.now();
@@ -276,38 +332,54 @@ function setStatus(i,v){
 }
 
 /* agregar */
+let addTab='tv',RES={tv:[],movie:[]},addQ='';
 function openAdd(){
-  $('#box').innerHTML=`<h3>Agregar ${tab==='tv'?'serie':'película'}</h3><div class="row"><input id="sq" placeholder="Escribí el título" autofocus><button class="pri" data-act="search">Buscar</button><button class="ghost" data-act="close">Cerrar</button></div><div id="res"></div>`;
-  $('#modal').hidden=false;$('#sq').focus();
+  addTab=tab;RES={tv:[],movie:[]};addQ='';
+  $('#box').className='box fx add';
+  $('#box').innerHTML=`<button class="x" data-act="close" aria-label="Cerrar">✕</button><h3 style="margin:0 0 10px">Agregar</h3>
+  <div class="mh"><div class="row" style="margin:0 0 10px"><input id="sq" placeholder="Título de una serie o película"><button class="pri" data-act="search">Buscar</button></div><div class="stabs" id="atabs" style="position:static"></div></div>
+  <div class="mb"><div id="res"></div></div>`;
+  $('#modal').hidden=false;drawRes();$('#sq').focus();
   $('#sq').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch()});
+}
+function drawRes(){
+  if(!$('#res'))return;
+  $('#atabs').innerHTML=['tv','movie'].map(t=>`<button class="stab ${t===addTab?'on':''}" data-act="atab" data-v="${t}">${t==='tv'?'Series':'Películas'}${addQ?' ('+RES[t].length+')':''}</button>`).join('');
+  const l=RES[addTab];
+  $('#res').innerHTML=!addQ?'<div class="empty">Escribí un título y tocá Buscar. Vas a ver los resultados de series y de películas por separado.</div>'
+    :l.length?l.map((r,k)=>{
+      const it={title:r.title||r.name,poster:r.poster_path},y=(r.release_date||r.first_air_date||'').slice(0,4);
+      const inl=find(addTab+r.id);
+      return `<div class="card">${pos(it)}<div class="ct"><b>${esc(it.title)}</b><small>${y}</small>${inl?'<div class="inl">✓ En tu lista</div>':
+      `<div class="row" style="margin:6px 0 0;gap:4px"><button class="ghost" data-act="add" data-k="${k}" data-st="planned">Por ver</button>${addTab==='tv'?`<button class="ghost" data-act="add" data-k="${k}" data-st="watching">Viendo</button>`:''}<button class="ghost" data-act="add" data-k="${k}" data-st="completed">${addTab==='tv'?'Completado':'Visto'}</button></div>`}</div></div>`}).join('')
+    :`<div class="empty">Sin resultados en ${addTab==='tv'?'series':'películas'}.</div>`;
 }
 async function doSearch(){
   const q=$('#sq').value.trim();if(!q)return;
-  $('#res').innerHTML='<div class="empty">Buscando…</div>';
+  addQ=q;$('#res').innerHTML='<div class="empty">Buscando…</div>';
   try{
-    const d=await api('/search/'+tab,{query:q});
-    last=d.results.slice(0,18);
-    $('#res').innerHTML=last.length?last.map((r,k)=>{
-      const it={title:r.title||r.name,poster:r.poster_path},y=(r.release_date||r.first_air_date||'').slice(0,4);
-      return `<div class="card">${pos(it)}<div class="ct"><b>${esc(it.title)}</b><small>${y}</small>
-      <div class="row" style="margin:6px 0 0;gap:4px"><button class="ghost" data-act="add" data-k="${k}" data-st="planned">Por ver</button>${tab==='tv'?`<button class="ghost" data-act="add" data-k="${k}" data-st="watching">Viendo</button>`:''}<button class="ghost" data-act="add" data-k="${k}" data-st="completed">${tab==='tv'?'Completado':'Visto'}</button></div></div></div>`}).join('')
-      :'<div class="empty">Sin resultados.</div>';
-  }catch(e){$('#res').innerHTML=`<div class="empty">${esc(e.message)}</div>`}
+    const [a,b]=await Promise.all([api('/search/tv',{query:q}),api('/search/movie',{query:q})]);
+    RES.tv=a.results.slice(0,18);RES.movie=b.results.slice(0,18);
+    const o=addTab==='tv'?'movie':'tv';
+    if(!RES[addTab].length&&RES[o].length)addTab=o;
+    drawRes();
+  }catch(e){addQ='';$('#res').innerHTML=`<div class="empty">${esc(e.message)}</div>`}
 }
 async function add(k,st){
-  const r=last[k],id=tab+r.id;
+  const t=addTab,r=RES[t][k],id=t+r.id;
   if(find(id)){toast('Ya está en tu lista');return}
-  const it={id,tmdb:r.id,type:tab,title:r.title||r.name,year:+(r.release_date||r.first_air_date||'').slice(0,4)||0,poster:r.poster_path,backdrop:r.backdrop_path,status:st,seasons:[],watched:{},added:Date.now(),upd:Date.now()};
-  if(tab==='tv'){
+  const it={id,tmdb:r.id,type:t,title:r.title||r.name,year:+(r.release_date||r.first_air_date||'').slice(0,4)||0,poster:r.poster_path,backdrop:r.backdrop_path,status:st,seasons:[],watched:{},added:Date.now(),upd:Date.now()};
+  if(t==='tv'){
     try{const d=await api('/tv/'+r.id);it.seasons=d.seasons.filter(s=>s.season_number>0&&s.episode_count>0).map(s=>({n:s.season_number,c:s.episode_count}))}
     catch(e){toast(e.message);return}
     if(st==='completed')it.seasons.forEach(s=>it.watched[s.n]=s.c);
   }
-  delete S.del[id];S.items.push(it);save();render();toast('Agregada: '+it.title);
+  delete S.del[id];S.items.push(it);save();render();drawRes();toast('Agregado: '+it.title);
 }
 
 /* ajustes */
 function openSet(){
+  $('#box').className='box';
   $('#box').innerHTML=`<button class="x" data-act="close" aria-label="Cerrar">✕</button><h3>Ajustes</h3>
   <h4>Clave de TMDB</h4>
   <p class="hint">Las portadas, sinopsis y géneros salen de TMDB. Pegá acá la clave de la API.</p>
@@ -378,6 +450,8 @@ document.addEventListener('click',e=>{
   else if(a==='open'){openDetail(id)}
   else if(a==='adv'){e.stopPropagation();if(i){advance(i);refresh(id)}}
   else if(a==='ep'){setEp(i,+t.dataset.s,+t.dataset.e);refresh(id)}
+  else if(a==='sea'){selS=+t.dataset.v;drawDetail(find(cur))}
+  else if(a==='atab'){addTab=t.dataset.v;drawRes()}
   else if(a==='st'){setStatus(i,t.dataset.v);refresh(id)}
   else if(a==='del'){if(confirm('¿Quitar "'+i.title+'" de tu lista? Esta acción no se puede deshacer.')){S.items=S.items.filter(x=>x.id!==id);S.del[id]=Date.now();save();$('#modal').hidden=true;render()}}
   else if(a==='close')$('#modal').hidden=true;
