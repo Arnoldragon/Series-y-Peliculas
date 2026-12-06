@@ -512,7 +512,7 @@ document.addEventListener('click',e=>{
   else if(a==='sea'){selS=+t.dataset.v;drawDetail(find(cur))}
   else if(a==='atab'){addTab=t.dataset.v;drawRes()}
   else if(a==='prev'){openPrev(+t.dataset.k)}
-  else if(a==='pback'){prevK=null;buildAdd();const m=$('#box .mb');if(m)m.scrollTop=addScroll}
+  else if(a==='pback')backPrev()
   else if(a==='st'){setStatus(i,t.dataset.v);refresh(id)}
   else if(a==='del'){if(confirm('¿Quitar "'+i.title+'" de tu lista? Esta acción no se puede deshacer.')){S.items=S.items.filter(x=>x.id!==id);S.del[id]=Date.now();save();$('#modal').hidden=true;render()}}
   else if(a==='close')$('#modal').hidden=true;
@@ -545,7 +545,11 @@ $('#file').addEventListener('change',async e=>{
   e.target.value='';
 });
 $('#q').addEventListener('input',render);$('#sort').addEventListener('change',render);
-document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modal').hidden=true});
+function backPrev(){prevK=null;buildAdd();const m=$('#box .mb');if(m)m.scrollTop=addScroll}
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||$('#modal').hidden)return;
+  if(prevK!==null&&$('#box .pv'))backPrev();else $('#modal').hidden=true;
+});
 render();initSync();
 </script>
 </body>
