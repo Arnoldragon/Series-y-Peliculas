@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mi seguimiento</title>
+<title>Series y Películas</title>
 <style>
 :root{--bg:#1b1622;--panel:#262031;--line:#3a3248;--tx:#ece8f2;--mut:#9d94ad;--ac:#e8734a;--ok:#3f9d6b}
 *{box-sizing:border-box}
@@ -148,11 +148,25 @@ body{font-size:15px}
 .ov{max-height:150px}
 .e{width:42px;height:36px;font-size:14px}
 @media(max-width:600px){.det img{width:84px}.box{padding:14px}}
+
+/* v5 */
+#q{flex:0 1 420px;width:420px;max-width:100%}
+.pw{position:relative}
+.bd{position:absolute;top:7px;right:7px;width:27px;height:27px;border-radius:50%;display:grid;place-items:center;box-shadow:0 1px 5px rgba(0,0,0,.7);border:2px solid rgba(20,16,26,.85)}
+.bd.s-completed{background:var(--ok)}
+.bd.s-watching{background:var(--ac)}
+.bd.s-planned{background:#6a78e0}
+.stl{display:block;font-weight:600;margin:2px 0}
+.stl.s-completed,.inl.s-completed{color:#5fcf94}
+.stl.s-watching,.inl.s-watching{color:var(--ac)}
+.stl.s-planned,.inl.s-planned{color:#8f9bf2}
+.sinfo{grid-column:1/-1;color:var(--mut);font-size:14px;padding:2px 0 4px}
+.lnk{background:none;border:0;color:var(--ac);font-size:14px;padding:0 0 0 8px;text-decoration:underline}
+@media(max-width:600px){#q{flex:1 1 100%;width:100%}}
 </style>
 </head>
 <body>
 <header>
-  <h1>Mi seguimiento</h1>
   <nav id="tabs"><button data-act="tab" data-v="tv" class="on">Series</button><button data-act="tab" data-v="movie">Películas</button></nav>
   <div class="sp"></div>
   <span id="sy" class="sy"></span>
@@ -236,6 +250,12 @@ const LAB={tv:{watching:'Viendo',planned:'Por ver',completed:'Completado'},movie
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const find=id=>S.items.find(i=>i.id===id);
 const pos=i=>i.poster?`<img loading="lazy" src="${IMG}w342${i.poster}" alt="${esc(i.title)}">`:`<div class="np">${esc(i.title)}</div>`;
+const nz=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const IC={
+ completed:'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+ watching:'<svg viewBox="0 0 24 24" width="13" height="13" fill="#fff"><path d="M8 5v14l11-7z"/></svg>',
+ planned:'<svg viewBox="0 0 24 24" width="13" height="13" fill="#fff"><path d="M6 3h12v18l-6-4-6 4z"/></svg>'};
+const badge=(st,lab)=>`<span class="bd s-${st}" title="${esc(lab||'')}">${IC[st]||''}</span>`;
 function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',2600)}
 
 async function api(path,p={}){
@@ -274,9 +294,10 @@ function render(){
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===tab));
   if(!LAB[tab][flt])flt=Object.keys(LAB[tab])[0];
   const mine=S.items.filter(i=>i.type===tab);
-  $('#filters').innerHTML=Object.entries(LAB[tab]).map(([k,v])=>`<button data-act="flt" data-v="${k}" class="${k===flt?'on':''}">${v}<i>${mine.filter(i=>i.status===k).length}</i></button>`).join('');
+  const rawq=$('#q').value.trim(),q=nz(rawq),srch=!!q;
+  $('#filters').innerHTML=Object.entries(LAB[tab]).map(([k,v])=>`<button data-act="flt" data-v="${k}" class="${k===flt&&!srch?'on':''}">${v}<i>${mine.filter(i=>i.status===k&&(!srch||nz(i.title).includes(q))).length}</i></button>`).join('');
 
-  const w=tab==='tv'?mine.filter(i=>i.status==='watching'&&next(i)).sort((a,b)=>(b.upd||0)-(a.upd||0)):[];
+  const w=tab==='tv'&&!srch?mine.filter(i=>i.status==='watching'&&next(i)).sort((a,b)=>(b.upd||0)-(a.upd||0)):[];
   $('#quick').innerHTML=w.length?`<h2>Actualización rápida</h2><div class="qrow">${w.map(i=>{const n=next(i);
     return `<article class="qc" data-act="open" data-id="${i.id}" style="background-image:url('${i.backdrop?IMG+'w780'+i.backdrop:''}')">
       <div class="qi">${pos(i)}<div><b>${esc(i.title)}</b><small>Serie${i.year?' · '+i.year:''}</small><p class="en" data-q="${i.tmdb}|${n.s}|${n.e}">Temporada ${n.s}, episodio ${n.e}</p></div></div>
@@ -287,13 +308,20 @@ function render(){
       if(ep&&ep.name)el.textContent=`T${s} · Ep. ${e} · ${ep.name}`}catch(_){}
   });
 
-  const q=$('#q').value.trim().toLowerCase(), so=$('#sort').value;
-  let list=mine.filter(i=>i.status===flt&&i.title.toLowerCase().includes(q));
+  const so=$('#sort').value;
+  let list=mine.filter(i=>srch?nz(i.title).includes(q):i.status===flt);
   list.sort((a,b)=>so==='title'?a.title.localeCompare(b.title):so==='year'?(b.year||0)-(a.year||0):(b[so]||0)-(a[so]||0));
-  $('#grid').innerHTML=list.length?list.map(i=>{
+  const tn=tab==='tv'?'Series':'Películas',on=tab==='tv'?'Películas':'Series';
+  let info='';
+  if(srch){
+    const other=S.items.filter(i=>i.type!==tab&&nz(i.title).includes(q)).length;
+    info=`<div class="sinfo">${list.length?`Resultados para “${esc(rawq)}” en todas tus listas de ${tn}: <b>${list.length}</b>`:`No tenés “${esc(rawq)}” en tu lista de ${tn}.`}${other?` <button class="lnk" data-act="tab" data-v="${tab==='tv'?'movie':'tv'}">También hay ${other} en ${on} →</button>`:''}${list.length?'':` <button class="lnk" data-act="addq">Buscarla en TMDB para agregarla →</button>`}</div>`;
+  }
+  $('#grid').innerHTML=info+(list.length?list.map(i=>{
     const sub=i.type==='tv'&&total(i)?`<small>${seen(i)}/${total(i)} episodios</small><div class="pg"><span style="width:${100*seen(i)/total(i)}%"></span></div>`:`<small>${i.year||''}</small>`;
-    return `<button class="card" data-act="open" data-id="${i.id}">${pos(i)}<div class="ct"><b>${esc(i.title)}</b>${sub}</div></button>`}).join('')
-    :`<div class="empty">${S.items.length?'No hay nada en esta lista todavía.':'Tu lista está vacía. Tocá “+ Agregar” para buscar una serie o película.'}</div>`;
+    const lab=LAB[i.type][i.status];
+    return `<button class="card" data-act="open" data-id="${i.id}"><div class="pw">${pos(i)}${srch?badge(i.status,lab):''}</div><div class="ct"><b>${esc(i.title)}</b>${srch?`<small class="stl s-${i.status}">${lab}</small>`:''}${sub}</div></button>`}).join('')
+    :(srch?'':`<div class="empty">${S.items.length?'No hay nada en esta lista todavía.':'Tu lista está vacía. Tocá “+ Agregar” para buscar una serie o película.'}</div>`));
 }
 
 /* detalle */
@@ -350,7 +378,7 @@ function drawRes(){
     :l.length?l.map((r,k)=>{
       const it={title:r.title||r.name,poster:r.poster_path},y=(r.release_date||r.first_air_date||'').slice(0,4);
       const inl=find(addTab+r.id);
-      return `<div class="card">${pos(it)}<div class="ct"><b>${esc(it.title)}</b><small>${y}</small>${inl?'<div class="inl">✓ En tu lista</div>':
+      return `<div class="card"><div class="pw">${pos(it)}${inl?badge(inl.status,LAB[inl.type][inl.status]):''}</div><div class="ct"><b>${esc(it.title)}</b><small>${y}</small>${inl?`<div class="inl s-${inl.status}">En tu lista: ${LAB[inl.type][inl.status]}</div>`:
       `<div class="row" style="margin:6px 0 0;gap:4px"><button class="ghost" data-act="add" data-k="${k}" data-st="planned">Por ver</button>${addTab==='tv'?`<button class="ghost" data-act="add" data-k="${k}" data-st="watching">Viendo</button>`:''}<button class="ghost" data-act="add" data-k="${k}" data-st="completed">${addTab==='tv'?'Completado':'Visto'}</button></div>`}</div></div>`}).join('')
     :`<div class="empty">Sin resultados en ${addTab==='tv'?'series':'películas'}.</div>`;
 }
@@ -446,7 +474,8 @@ document.addEventListener('click',e=>{
   if(!t)return;
   const a=t.dataset.act,id=t.dataset.id,i=id&&find(id);
   if(a==='tab'){tab=t.dataset.v;flt=tab==='tv'?'watching':'planned';render()}
-  else if(a==='flt'){flt=t.dataset.v;render()}
+  else if(a==='flt'){flt=t.dataset.v;$('#q').value='';render()}
+  else if(a==='addq'){const v=$('#q').value.trim();openAdd();$('#sq').value=v;doSearch()}
   else if(a==='open'){openDetail(id)}
   else if(a==='adv'){e.stopPropagation();if(i){advance(i);refresh(id)}}
   else if(a==='ep'){setEp(i,+t.dataset.s,+t.dataset.e);refresh(id)}
