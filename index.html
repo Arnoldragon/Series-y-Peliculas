@@ -163,6 +163,8 @@ body{font-size:15px}
 .sinfo{grid-column:1/-1;color:var(--mut);font-size:14px;padding:2px 0 4px}
 .lnk{background:none;border:0;color:var(--ac);font-size:14px;padding:0 0 0 8px;text-decoration:underline}
 @media(max-width:600px){#q{flex:1 1 100%;width:100%}}
+#res .pw,#res .ct b{cursor:pointer}
+#res .ct b:hover{text-decoration:underline}
 </style>
 </head>
 <body>
@@ -360,31 +362,31 @@ function setStatus(i,v){
 }
 
 /* agregar */
-let addTab='tv',RES={tv:[],movie:[]},addQ='';
-function openAdd(){
-  addTab=tab;RES={tv:[],movie:[]};addQ='';
+let addTab='tv',RES={tv:[],movie:[]},addQ='',addInput='',prevK=null,addScroll=0,PV={};
+function buildAdd(){
   $('#box').className='box fx add';
   $('#box').innerHTML=`<button class="x" data-act="close" aria-label="Cerrar">✕</button><h3 style="margin:0 0 10px">Agregar</h3>
-  <div class="mh"><div class="row" style="margin:0 0 10px"><input id="sq" placeholder="Título de una serie o película"><button class="pri" data-act="search">Buscar</button></div><div class="stabs" id="atabs" style="position:static"></div></div>
+  <div class="mh"><div class="row" style="margin:0 0 10px"><input id="sq" placeholder="Título de una serie o película" value="${esc(addInput)}"><button class="pri" data-act="search">Buscar</button></div><div class="stabs" id="atabs" style="position:static"></div></div>
   <div class="mb"><div id="res"></div></div>`;
-  $('#modal').hidden=false;drawRes();$('#sq').focus();
+  $('#modal').hidden=false;drawRes();
   $('#sq').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch()});
 }
+function openAdd(){addTab=tab;RES={tv:[],movie:[]};addQ='';addInput='';prevK=null;buildAdd();$('#sq').focus()}
 function drawRes(){
   if(!$('#res'))return;
   $('#atabs').innerHTML=['tv','movie'].map(t=>`<button class="stab ${t===addTab?'on':''}" data-act="atab" data-v="${t}">${t==='tv'?'Series':'Películas'}${addQ?' ('+RES[t].length+')':''}</button>`).join('');
   const l=RES[addTab];
-  $('#res').innerHTML=!addQ?'<div class="empty">Escribí un título y tocá Buscar. Vas a ver los resultados de series y de películas por separado.</div>'
+  $('#res').innerHTML=!addQ?'<div class="empty">Escribí un título y tocá Buscar. Vas a ver los resultados de series y de películas por separado. Tocá una portada para ver su sinopsis.</div>'
     :l.length?l.map((r,k)=>{
       const it={title:r.title||r.name,poster:r.poster_path},y=(r.release_date||r.first_air_date||'').slice(0,4);
       const inl=find(addTab+r.id);
-      return `<div class="card"><div class="pw">${pos(it)}${inl?badge(inl.status,LAB[inl.type][inl.status]):''}</div><div class="ct"><b>${esc(it.title)}</b><small>${y}</small>${inl?`<div class="inl s-${inl.status}">En tu lista: ${LAB[inl.type][inl.status]}</div>`:
+      return `<div class="card"><div class="pw" data-act="prev" data-k="${k}">${pos(it)}${inl?badge(inl.status,LAB[inl.type][inl.status]):''}</div><div class="ct"><b data-act="prev" data-k="${k}">${esc(it.title)}</b><small>${y}</small>${inl?`<div class="inl s-${inl.status}">En tu lista: ${LAB[inl.type][inl.status]}</div>`:
       `<div class="row" style="margin:6px 0 0;gap:4px"><button class="ghost" data-act="add" data-k="${k}" data-st="planned">Por ver</button>${addTab==='tv'?`<button class="ghost" data-act="add" data-k="${k}" data-st="watching">Viendo</button>`:''}<button class="ghost" data-act="add" data-k="${k}" data-st="completed">${addTab==='tv'?'Completado':'Visto'}</button></div>`}</div></div>`}).join('')
     :`<div class="empty">Sin resultados en ${addTab==='tv'?'series':'películas'}.</div>`;
 }
 async function doSearch(){
   const q=$('#sq').value.trim();if(!q)return;
-  addQ=q;$('#res').innerHTML='<div class="empty">Buscando…</div>';
+  addQ=q;addInput=q;$('#res').innerHTML='<div class="empty">Buscando…</div>';
   try{
     const [a,b]=await Promise.all([api('/search/tv',{query:q}),api('/search/movie',{query:q})]);
     RES.tv=a.results.slice(0,18);RES.movie=b.results.slice(0,18);
@@ -393,16 +395,44 @@ async function doSearch(){
     drawRes();
   }catch(e){addQ='';$('#res').innerHTML=`<div class="empty">${esc(e.message)}</div>`}
 }
+/* ficha previa de un resultado */
+async function openPrev(k){
+  const m=$('#box .mb');if(m)addScroll=m.scrollTop;
+  prevK=k;drawPrev();
+  const r=RES[addTab][k],key=addTab+r.id;
+  if(!PV[key]){
+    try{PV[key]=await api('/'+addTab+'/'+r.id)}catch(e){PV[key]={err:e.message}}
+    if(prevK===k&&RES[addTab][k]===r&&$('#box .pv'))drawPrev();
+  }
+}
+function drawPrev(){
+  const r=RES[addTab][prevK];if(!r)return;
+  const t=addTab,key=t+r.id,d=PV[key],tv=t==='tv',inl=find(key);
+  const title=r.title||r.name,y=(r.release_date||r.first_air_date||'').slice(0,4);
+  const ex=d&&!d.err?(tv?(d.number_of_seasons?d.number_of_seasons+(d.number_of_seasons==1?' temporada':' temporadas'):''):(d.runtime?d.runtime+' min':'')):'';
+  const meta=[tv?'Serie':'Película',y,ex].filter(Boolean).join(' · ');
+  const gn=d&&d.genres?d.genres.map(g=>g.name):[];
+  const ov=!d?'Cargando sinopsis…':d.err?d.err:(d.overview||'Sin sinopsis disponible en español.');
+  const acts=inl?`<div class="row" style="margin-top:20px"><span class="inl s-${inl.status}" style="font-size:15px;margin:0">En tu lista: ${LAB[t][inl.status]}</span><button class="ghost" data-act="open" data-id="${key}">Abrir en mi lista</button></div>`
+    :`<div class="segs"><button class="seg" data-act="add" data-k="${prevK}" data-st="planned">Por ver</button>${tv?`<button class="seg" data-act="add" data-k="${prevK}" data-st="watching">Viendo</button>`:''}<button class="seg" data-act="add" data-k="${prevK}" data-st="completed">${tv?'Completado':'Visto'}</button></div>`;
+  $('#box').className='box fx';
+  $('#box').innerHTML=`<button class="x" data-act="close" aria-label="Cerrar">✕</button>
+  <div class="mh pv"><button class="lnk" data-act="pback" style="padding:0 0 14px">← Volver a los resultados</button>
+  <div class="det">${r.poster_path?`<img src="${IMG}w342${r.poster_path}" alt="">`:''}<div class="di"><h3>${esc(title)}</h3><p class="meta">${esc(meta)}</p>${gn.length?`<div class="chips">${gn.map(g=>`<span>${esc(g)}</span>`).join('')}</div>`:''}<p class="ov">${esc(ov)}</p></div></div>${acts}</div>`;
+}
 async function add(k,st){
   const t=addTab,r=RES[t][k],id=t+r.id;
   if(find(id)){toast('Ya está en tu lista');return}
   const it={id,tmdb:r.id,type:t,title:r.title||r.name,year:+(r.release_date||r.first_air_date||'').slice(0,4)||0,poster:r.poster_path,backdrop:r.backdrop_path,status:st,seasons:[],watched:{},added:Date.now(),upd:Date.now()};
+  const d=PV[id];if(d&&!d.err){it.ov=d.overview||'';it.gn=(d.genres||[]).map(g=>g.name);it.rt=d.runtime||0}
   if(t==='tv'){
-    try{const d=await api('/tv/'+r.id);it.seasons=d.seasons.filter(s=>s.season_number>0&&s.episode_count>0).map(s=>({n:s.season_number,c:s.episode_count}))}
+    try{const d2=await api('/tv/'+r.id);it.seasons=d2.seasons.filter(s=>s.season_number>0&&s.episode_count>0).map(s=>({n:s.season_number,c:s.episode_count}))}
     catch(e){toast(e.message);return}
     if(st==='completed')it.seasons.forEach(s=>it.watched[s.n]=s.c);
   }
-  delete S.del[id];S.items.push(it);save();render();drawRes();toast('Agregado: '+it.title);
+  delete S.del[id];S.items.push(it);save();render();
+  if(prevK!==null&&$('#box .pv'))drawPrev();else drawRes();
+  toast('Agregado: '+it.title);
 }
 
 /* ajustes */
@@ -481,6 +511,8 @@ document.addEventListener('click',e=>{
   else if(a==='ep'){setEp(i,+t.dataset.s,+t.dataset.e);refresh(id)}
   else if(a==='sea'){selS=+t.dataset.v;drawDetail(find(cur))}
   else if(a==='atab'){addTab=t.dataset.v;drawRes()}
+  else if(a==='prev'){openPrev(+t.dataset.k)}
+  else if(a==='pback'){prevK=null;buildAdd();const m=$('#box .mb');if(m)m.scrollTop=addScroll}
   else if(a==='st'){setStatus(i,t.dataset.v);refresh(id)}
   else if(a==='del'){if(confirm('¿Quitar "'+i.title+'" de tu lista? Esta acción no se puede deshacer.')){S.items=S.items.filter(x=>x.id!==id);S.del[id]=Date.now();save();$('#modal').hidden=true;render()}}
   else if(a==='close')$('#modal').hidden=true;
