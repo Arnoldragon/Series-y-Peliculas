@@ -216,7 +216,8 @@ const norm=(items,del,key)=>JSON.stringify({v:1,key,items:[...items].sort((a,b)=
 function mergeData(r){
   const del={...(r.del||{})};for(const k in S.del)del[k]=Math.max(del[k]||0,S.del[k]);
   const map={};
-  for(const i of [...(r.items||[]),...S.items])if(!map[i.id]||(i.upd||0)>(map[i.id].upd||0))map[i.id]=i;
+  const better=(a,b)=>{const ua=a.upd||0,ub=b.upd||0;return ua>ub||(ua===ub&&(a.al!==undefined||b.al===undefined))};
+  for(const i of [...(r.items||[]),...S.items])if(!map[i.id]||better(i,map[i.id]))map[i.id]=i;
   S.items=Object.values(map).filter(i=>!(del[i.id]>(i.upd||0)));S.del=del;
   if(!S.key&&r.key)S.key=r.key;
 }
@@ -257,6 +258,40 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const find=id=>S.items.find(i=>i.id===id);
 const pos=i=>i.poster?`<img loading="lazy" src="${IMG}w342${i.poster}" alt="${esc(i.title)}">`:`<div class="np">${esc(i.title)}</div>`;
 const nz=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const cmp=s=>nz(s).replace(/[^a-z0-9]+/g,'');
+const API_X={append_to_response:'alternative_titles,translations'};
+/* Otros nombres de cada título (título original y traducciones), para encontrarlo aunque lo busques con otro nombre */
+function nameList(d){
+  const s=new Set(),add=x=>{if(x&&typeof x==='string'&&x.trim())s.add(x.trim())};
+  add(d.original_title);add(d.original_name);
+  const at=d.alternative_titles;if(at)(at.results||at.titles||[]).forEach(x=>add(x.title));
+  const tr=d.translations;if(tr)(tr.translations||[]).forEach(x=>{if(['es','en','pt'].includes(x.iso_639_1)&&x.data)add(x.data.title||x.data.name)});
+  return [...s].slice(0,24);
+}
+function enrich(it,d){
+  it.ot=d.original_title||d.original_name||it.ot||'';
+  const t=nz(it.title);
+  it.al=nameList(d).filter(x=>nz(x)!==t&&x!==it.ot);
+}
+function mkQ(raw){const q=nz(raw);return {q,c:cmp(raw),w:q.split(/[^a-z0-9]+/).filter(Boolean)}}
+function hit(i,Q){
+  return [i.title,i.ot,...(i.al||[])].some(t=>{if(!t)return false;const n=nz(t);
+    if(n.includes(Q.q))return true;
+    if(Q.c&&cmp(t).includes(Q.c))return true;
+    return Q.w.length>1&&Q.w.every(w=>n.includes(w))});
+}
+let bfRun=false;
+/* Completa una sola vez los otros nombres de los títulos que ya tenías guardados */
+async function backfill(){
+  if(bfRun||!S.key)return;
+  const todo=S.items.filter(i=>i.al===undefined);if(!todo.length)return;
+  bfRun=true;let k=0,did=0;
+  await Promise.all([1,2,3].map(async()=>{while(k<todo.length){const i=todo[k++];
+    try{const d=await api('/'+i.type+'/'+i.tmdb,API_X);enrich(i,d);
+      if(i.ov===undefined){i.ov=d.overview||'';i.gn=(d.genres||[]).map(g=>g.name);i.rt=d.runtime||0}did++}catch(e){}}}));
+  if(did){saveLocal();render();queueSync()}
+  bfRun=false;
+}
 const IC={
  completed:'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
  watching:'<svg viewBox="0 0 24 24" width="13" height="13" fill="#fff"><path d="M8 5v14l11-7z"/></svg>',
@@ -296,12 +331,31 @@ function setEp(i,s,e){
 }
 
 /* pantalla principal */
+const cardHTML=(i,srch)=>{
+    const sub=i.type==='tv'&&total(i)?`<small>${seen(i)}/${total(i)} episodios</small><div class="pg"><span style="width:${100*seen(i)/total(i)}%"></span></div>`:`<small>${i.year||''}</small>`;
+    const lab=LAB[i.type][i.status];
+    return `<button class="card" data-act="open" data-id="${i.id}"><div class="pw">${pos(i)}${srch?badge(i.status,lab):''}</div><div class="ct"><b>${esc(i.title)}</b>${srch?`<small class="stl s-${i.status}">${lab}</small>`:''}${sub}</div></button>`};
+/* Si no hay coincidencias locales, se le pregunta a TMDB con el mismo texto: así se encuentra un título guardado con otro nombre (traducido o en inglés) */
+let fbT=0;const FB={};
+function fallback(raw){
+  clearTimeout(fbT);
+  fbT=setTimeout(async()=>{
+    const key=tab+'|'+raw.toLowerCase();
+    try{
+      if(!FB[key]){const d=await api('/search/'+tab,{query:raw});FB[key]=d.results.map(r=>tab+r.id)}
+      if($('#q').value.trim()!==raw)return;
+      const ids=new Set(FB[key]),found=S.items.filter(i=>i.type===tab&&ids.has(i.id));
+      if(!found.length)return;
+      $('#grid').innerHTML=`<div class="sinfo">Sí está en tu lista, con otro nombre: <b>${found.length}</b></div>`+found.map(i=>cardHTML(i,true)).join('');
+    }catch(e){}
+  },500);
+}
 function render(){
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===tab));
   if(!LAB[tab][flt])flt=Object.keys(LAB[tab])[0];
   const mine=S.items.filter(i=>i.type===tab);
-  const rawq=$('#q').value.trim(),q=nz(rawq),srch=!!q;
-  $('#filters').innerHTML=Object.entries(LAB[tab]).map(([k,v])=>`<button data-act="flt" data-v="${k}" class="${k===flt&&!srch?'on':''}">${v}<i>${mine.filter(i=>i.status===k&&(!srch||nz(i.title).includes(q))).length}</i></button>`).join('');
+  const rawq=$('#q').value.trim(),q=nz(rawq),srch=!!q,Q=mkQ(rawq);
+  $('#filters').innerHTML=Object.entries(LAB[tab]).map(([k,v])=>`<button data-act="flt" data-v="${k}" class="${k===flt&&!srch?'on':''}">${v}<i>${mine.filter(i=>i.status===k&&(!srch||hit(i,Q))).length}</i></button>`).join('');
 
   const w=tab==='tv'&&!srch?mine.filter(i=>i.status==='watching'&&next(i)).sort((a,b)=>(b.upd||0)-(a.upd||0)):[];
   $('#quick').innerHTML=w.length?`<h2>Actualización rápida</h2><div class="qrow">${w.map(i=>{const n=next(i);
@@ -315,18 +369,16 @@ function render(){
   });
 
   const so=$('#sort').value;
-  let list=mine.filter(i=>srch?nz(i.title).includes(q):i.status===flt);
+  let list=mine.filter(i=>srch?hit(i,Q):i.status===flt);
   list.sort((a,b)=>so==='title'?a.title.localeCompare(b.title):so==='year'?(b.year||0)-(a.year||0):(b[so]||0)-(a[so]||0));
   const tn=tab==='tv'?'Series':'Películas',on=tab==='tv'?'Películas':'Series';
   let info='';
   if(srch){
-    const other=S.items.filter(i=>i.type!==tab&&nz(i.title).includes(q)).length;
+    const other=S.items.filter(i=>i.type!==tab&&hit(i,Q)).length;
     info=`<div class="sinfo">${list.length?`Resultados para “${esc(rawq)}” en todas tus listas de ${tn}: <b>${list.length}</b>`:`No tenés “${esc(rawq)}” en tu lista de ${tn}.`}${other?` <button class="lnk" data-act="tab" data-v="${tab==='tv'?'movie':'tv'}">También hay ${other} en ${on} →</button>`:''}${list.length?'':` <button class="lnk" data-act="addq">Buscarla en TMDB para agregarla →</button>`}</div>`;
   }
-  $('#grid').innerHTML=info+(list.length?list.map(i=>{
-    const sub=i.type==='tv'&&total(i)?`<small>${seen(i)}/${total(i)} episodios</small><div class="pg"><span style="width:${100*seen(i)/total(i)}%"></span></div>`:`<small>${i.year||''}</small>`;
-    const lab=LAB[i.type][i.status];
-    return `<button class="card" data-act="open" data-id="${i.id}"><div class="pw">${pos(i)}${srch?badge(i.status,lab):''}</div><div class="ct"><b>${esc(i.title)}</b>${srch?`<small class="stl s-${i.status}">${lab}</small>`:''}${sub}</div></button>`}).join('')
+  if(srch&&!list.length&&S.key)fallback(rawq);else clearTimeout(fbT);
+  $('#grid').innerHTML=info+(list.length?list.map(i=>cardHTML(i,srch))
     :(srch?'':`<div class="empty">${S.items.length?'No hay nada en esta lista todavía.':'Tu lista está vacía. Tocá “+ Agregar” para buscar una serie o película.'}</div>`));
 }
 
@@ -429,11 +481,12 @@ async function add(k,st){
   if(find(id)){toast('Ya está en tu lista');return}
   const it={id,tmdb:r.id,type:t,title:r.title||r.name,year:+(r.release_date||r.first_air_date||'').slice(0,4)||0,poster:r.poster_path,backdrop:r.backdrop_path,status:st,seasons:[],watched:{},added:Date.now(),upd:Date.now()};
   const d=PV[id];if(d&&!d.err){it.ov=d.overview||'';it.gn=(d.genres||[]).map(g=>g.name);it.rt=d.runtime||0}
+  it.ot=r.original_title||r.original_name||'';
   if(t==='tv'){
-    try{const d2=await api('/tv/'+r.id);it.seasons=d2.seasons.filter(s=>s.season_number>0&&s.episode_count>0).map(s=>({n:s.season_number,c:s.episode_count}))}
+    try{const d2=await api('/tv/'+r.id,API_X);enrich(it,d2);it.seasons=d2.seasons.filter(s=>s.season_number>0&&s.episode_count>0).map(s=>({n:s.season_number,c:s.episode_count}))}
     catch(e){toast(e.message);return}
     if(st==='completed')it.seasons.forEach(s=>it.watched[s.n]=s.c);
-  }
+  }else{try{enrich(it,await api('/movie/'+r.id,API_X))}catch(e){}}
   delete S.del[id];S.items.push(it);save();render();
   if(prevK!==null&&$('#box .pv'))drawPrev();else drawRes();
   toast('Agregado: '+it.title);
@@ -476,8 +529,9 @@ async function importSimkl(d){
   let n=0;const fail=[],MAP={plantowatch:'planned',watching:'watching',completed:'completed'};
   const one=async j=>{
     try{
-      const tm=j.m.ids.tmdb,det=await api('/'+j.t+'/'+tm),x=j.x,st=MAP[x.status]||'planned';
+      const tm=j.m.ids.tmdb,det=await api('/'+j.t+'/'+tm,API_X),x=j.x,st=MAP[x.status]||'planned';
       const it={id:j.t+tm,tmdb:+tm,type:j.t,title:det.title||det.name||j.m.title,year:+(det.release_date||det.first_air_date||'').slice(0,4)||j.m.year||0,poster:det.poster_path,backdrop:det.backdrop_path,status:st,seasons:[],watched:{},added:Date.parse(x.added_to_watchlist_at)||Date.now(),upd:Date.parse(x.last_watched_at||x.added_to_watchlist_at)||Date.now()};
+      enrich(it,det);
       if(j.t==='tv'){
         it.seasons=(det.seasons||[]).filter(s=>s.season_number>0&&s.episode_count>0).map(s=>({n:s.season_number,c:s.episode_count}));
         if(st==='completed')it.seasons.forEach(s=>it.watched[s.n]=s.c);
@@ -554,7 +608,7 @@ document.addEventListener('keydown',e=>{
   if(e.key!=='Escape'||$('#modal').hidden)return;
   if(prevK!==null&&$('#box .pv'))backPrev();else $('#modal').hidden=true;
 });
-render();initSync();
+render();initSync();backfill();
 </script>
 </body>
 </html>
