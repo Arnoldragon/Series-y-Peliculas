@@ -378,7 +378,7 @@ function render(){
     info=`<div class="sinfo">${list.length?`Resultados para “${esc(rawq)}” en todas tus listas de ${tn}: <b>${list.length}</b>`:`No tenés “${esc(rawq)}” en tu lista de ${tn}.`}${other?` <button class="lnk" data-act="tab" data-v="${tab==='tv'?'movie':'tv'}">También hay ${other} en ${on} →</button>`:''}${list.length?'':` <button class="lnk" data-act="addq">Buscarla en TMDB para agregarla →</button>`}</div>`;
   }
   if(srch&&!list.length&&S.key)fallback(rawq);else clearTimeout(fbT);
-  $('#grid').innerHTML=info+(list.length?list.map(i=>cardHTML(i,srch))
+  $('#grid').innerHTML=info+(list.length?list.map(i=>cardHTML(i,srch)).join('')
     :(srch?'':`<div class="empty">${S.items.length?'No hay nada en esta lista todavía.':'Tu lista está vacía. Tocá “+ Agregar” para buscar una serie o película.'}</div>`));
 }
 
